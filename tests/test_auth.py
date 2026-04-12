@@ -2,7 +2,6 @@ import hashlib
 import time
 
 import jwt
-import pytest
 
 
 TEST_SECRET = "test-client-secret"

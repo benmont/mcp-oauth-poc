@@ -6,7 +6,9 @@ import jwt
 
 
 def _signing_key() -> bytes:
-    secret = os.environ["OAUTH_CLIENT_SECRET"]
+    secret = os.environ.get("OAUTH_CLIENT_SECRET")
+    if not secret:
+        raise RuntimeError("OAUTH_CLIENT_SECRET environment variable is not set")
     return hashlib.sha256(secret.encode("utf-8")).digest()
 
 
