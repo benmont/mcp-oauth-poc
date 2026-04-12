@@ -93,11 +93,12 @@ class _MCPWrapper:
 
         # 5. Bearer validation for all other paths
         auth_header = request.headers.get("authorization", "")
-        if not auth_header.lower().startswith("bearer "):
+        parts = auth_header.split(" ", 1)
+        if len(parts) != 2 or parts[0].lower() != "bearer":
             response = JSONResponse({"error": "unauthorized"}, status_code=401)
             await response(scope, receive, send)
             return
-        token = auth_header[7:]  # strip "Bearer "
+        token = parts[1]
         if not token or not verify_token(token):
             response = JSONResponse({"error": "unauthorized"}, status_code=401)
             await response(scope, receive, send)

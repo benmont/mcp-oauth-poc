@@ -94,6 +94,11 @@ class TestTokenEndpoint:
         assert resp.status_code == 400
         assert resp.json()["error"] == "invalid_request"
 
+    def test_get_method_not_allowed(self, client):
+        c, _ = client
+        resp = c.get("/oauth/token")
+        assert resp.status_code == 405
+
 
 class TestDiscoveryEndpoints:
     def test_protected_resource_reachable_without_auth(self, client):

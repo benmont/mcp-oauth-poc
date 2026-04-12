@@ -39,6 +39,7 @@ def client(_configure_mcp):
                 "client_secret": os.environ["OAUTH_CLIENT_SECRET"],
             },
         )
+        assert resp.status_code == 200, f"Token endpoint failed: {resp.status_code} {resp.text}"
         token = resp.json()["access_token"]
         auth_headers = {**MCP_HEADERS, "Authorization": f"Bearer {token}"}
         yield c, auth_headers
