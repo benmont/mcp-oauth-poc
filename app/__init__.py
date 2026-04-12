@@ -3,7 +3,7 @@ import os
 
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from app.auth import issue_token, verify_token
 
@@ -53,6 +53,10 @@ class _MCPWrapper:
 
         # 4. Token endpoint (unauthenticated)
         if path == "/oauth/token":
+            if scope.get("method") != "POST":
+                response = Response(status_code=405)
+                await response(scope, receive, send)
+                return
             form = await request.form()
             grant_type = form.get("grant_type")
             client_id = form.get("client_id")
