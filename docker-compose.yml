@@ -1,0 +1,8 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "5002:5002"
+    env_file: .env
+    mem_limit: 256m
