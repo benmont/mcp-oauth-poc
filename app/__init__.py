@@ -3,9 +3,15 @@ import os
 
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from app.auth import issue_token, verify_token
+from app.auth import (
+    consume_auth_code,
+    issue_auth_code,
+    issue_token,
+    verify_pkce,
+    verify_token,
+)
 
 mcp = FastMCP("mcp-oauth-poc")
 
@@ -44,45 +50,102 @@ class _MCPWrapper:
         if path == "/.well-known/oauth-authorization-server":
             response = JSONResponse({
                 "issuer": base,
+                "authorization_endpoint": f"{base}/authorize",
                 "token_endpoint": f"{base}/oauth/token",
-                "grant_types_supported": ["client_credentials"],
+                "response_types_supported": ["code"],
+                "grant_types_supported": ["authorization_code"],
+                "code_challenge_methods_supported": ["S256"],
                 "token_endpoint_auth_methods_supported": ["client_secret_post"],
             })
             await response(scope, receive, send)
             return
 
-        # 4. Token endpoint (unauthenticated)
+        # 4. Authorization endpoint (unauthenticated) — auto-approves for single user
+        if path == "/authorize":
+            params = request.query_params
+            response_type = params.get("response_type")
+            client_id = params.get("client_id")
+            redirect_uri = params.get("redirect_uri")
+            code_challenge = params.get("code_challenge")
+            code_challenge_method = params.get("code_challenge_method")
+            state = params.get("state", "")
+
+            if response_type != "code" or not code_challenge or not redirect_uri:
+                response = JSONResponse({"error": "invalid_request"}, status_code=400)
+                await response(scope, receive, send)
+                return
+
+            if code_challenge_method != "S256":
+                response = JSONResponse({"error": "invalid_request"}, status_code=400)
+                await response(scope, receive, send)
+                return
+
+            expected_id = os.environ["OAUTH_CLIENT_ID"]
+            if not client_id or not hmac.compare_digest(client_id, expected_id):
+                response = JSONResponse({"error": "invalid_client"}, status_code=401)
+                await response(scope, receive, send)
+                return
+
+            code = issue_auth_code(code_challenge, redirect_uri, client_id)
+            location = f"{redirect_uri}?code={code}&state={state}"
+            response = RedirectResponse(url=location, status_code=302)
+            await response(scope, receive, send)
+            return
+
+        # 5. Token endpoint (unauthenticated)
         if path == "/oauth/token":
             if scope.get("method") != "POST":
                 response = Response(status_code=405)
                 await response(scope, receive, send)
                 return
+
             form = await request.form()
             grant_type = form.get("grant_type")
-            client_id = form.get("client_id")
-            client_secret = form.get("client_secret")
 
-            if not grant_type or not client_id or not client_secret:
+            if not grant_type:
                 response = JSONResponse({"error": "invalid_request"}, status_code=400)
                 await response(scope, receive, send)
                 return
 
-            if grant_type != "client_credentials":
+            if grant_type != "authorization_code":
                 response = JSONResponse({"error": "unsupported_grant_type"}, status_code=400)
                 await response(scope, receive, send)
                 return
 
-            expected_id = os.environ["OAUTH_CLIENT_ID"]
-            expected_secret = os.environ["OAUTH_CLIENT_SECRET"]
-            if not (
-                hmac.compare_digest(client_id, expected_id)
-                and hmac.compare_digest(client_secret, expected_secret)
-            ):
+            code = form.get("code")
+            code_verifier = form.get("code_verifier")
+            client_id = form.get("client_id")
+            client_secret = form.get("client_secret")
+
+            if not code or not code_verifier:
+                response = JSONResponse({"error": "invalid_request"}, status_code=400)
+                await response(scope, receive, send)
+                return
+
+            entry = consume_auth_code(code)
+            if entry is None:
+                response = JSONResponse({"error": "invalid_grant"}, status_code=400)
+                await response(scope, receive, send)
+                return
+
+            if not verify_pkce(code_verifier, entry["code_challenge"]):
+                response = JSONResponse({"error": "invalid_grant"}, status_code=400)
+                await response(scope, receive, send)
+                return
+
+            # Validate client_id if provided
+            if client_id and not hmac.compare_digest(client_id, os.environ["OAUTH_CLIENT_ID"]):
                 response = JSONResponse({"error": "invalid_client"}, status_code=401)
                 await response(scope, receive, send)
                 return
 
-            token = issue_token(client_id)
+            # Validate client_secret if provided
+            if client_secret and not hmac.compare_digest(client_secret, os.environ["OAUTH_CLIENT_SECRET"]):
+                response = JSONResponse({"error": "invalid_client"}, status_code=401)
+                await response(scope, receive, send)
+                return
+
+            token = issue_token(entry["client_id"])
             response = JSONResponse({
                 "access_token": token,
                 "token_type": "Bearer",
@@ -91,7 +154,7 @@ class _MCPWrapper:
             await response(scope, receive, send)
             return
 
-        # 5. Bearer validation for all other paths
+        # 6. Bearer validation for all other paths
         auth_header = request.headers.get("authorization", "")
         parts = auth_header.split(" ", 1)
         if len(parts) != 2 or parts[0].lower() != "bearer":
@@ -104,13 +167,13 @@ class _MCPWrapper:
             await response(scope, receive, send)
             return
 
-        # 6. Rewrite POST / → POST /mcp (Claude.ai hits root instead of /mcp)
+        # 7. Rewrite POST / → POST /mcp (Claude.ai hits root instead of /mcp)
         if path in ("/", ""):
             scope = dict(scope)
             scope["path"] = "/mcp"
             scope["raw_path"] = b"/mcp"
 
-        # 7. Forward to FastMCP
+        # 8. Forward to FastMCP
         await self.mcp_app(scope, receive, send)
 
 
