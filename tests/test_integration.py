@@ -1,11 +1,8 @@
-import base64
-import hashlib
 import json
 import os
-import secrets
 import urllib.parse
 
-from tests.conftest import MCP_HEADERS, _pkce_pair
+from tests.conftest import _pkce_pair
 
 MCP_HEADERS = {
     "Accept": "application/json, text/event-stream",

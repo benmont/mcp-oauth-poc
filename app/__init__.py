@@ -1,5 +1,6 @@
 import hmac
 import os
+import urllib.parse
 
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
@@ -81,13 +82,17 @@ class _MCPWrapper:
                 return
 
             expected_id = os.environ["OAUTH_CLIENT_ID"]
-            if not client_id or not hmac.compare_digest(client_id, expected_id):
+            try:
+                id_ok = client_id and hmac.compare_digest(client_id, expected_id)
+            except TypeError:
+                id_ok = False
+            if not id_ok:
                 response = JSONResponse({"error": "invalid_client"}, status_code=401)
                 await response(scope, receive, send)
                 return
 
             code = issue_auth_code(code_challenge, redirect_uri, client_id)
-            location = f"{redirect_uri}?code={code}&state={state}"
+            location = redirect_uri + "?" + urllib.parse.urlencode({"code": code, "state": state})
             response = RedirectResponse(url=location, status_code=302)
             await response(scope, receive, send)
             return
@@ -134,13 +139,21 @@ class _MCPWrapper:
                 return
 
             # Validate client_id if provided
-            if client_id and not hmac.compare_digest(client_id, os.environ["OAUTH_CLIENT_ID"]):
+            try:
+                client_id_ok = not client_id or hmac.compare_digest(client_id, os.environ["OAUTH_CLIENT_ID"])
+            except TypeError:
+                client_id_ok = False
+            if not client_id_ok:
                 response = JSONResponse({"error": "invalid_client"}, status_code=401)
                 await response(scope, receive, send)
                 return
 
             # Validate client_secret if provided
-            if client_secret and not hmac.compare_digest(client_secret, os.environ["OAUTH_CLIENT_SECRET"]):
+            try:
+                secret_ok = not client_secret or hmac.compare_digest(client_secret, os.environ["OAUTH_CLIENT_SECRET"])
+            except TypeError:
+                secret_ok = False
+            if not secret_ok:
                 response = JSONResponse({"error": "invalid_client"}, status_code=401)
                 await response(scope, receive, send)
                 return
