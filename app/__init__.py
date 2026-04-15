@@ -35,7 +35,8 @@ class _MCPWrapper:
 
         path = scope.get("path", "")
         request = Request(scope, receive)
-        base = f"{request.url.scheme}://{request.url.netloc}"
+        scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+        base = f"{scheme}://{request.url.netloc}"
 
         # 2. OAuth protected-resource discovery (unauthenticated)
         if path == "/.well-known/oauth-protected-resource":
