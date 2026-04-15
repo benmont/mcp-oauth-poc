@@ -58,6 +58,9 @@ def consume_auth_code(code: str) -> dict | None:
 
 def verify_pkce(code_verifier: str, code_challenge: str) -> bool:
     """Verify S256 PKCE: base64url(sha256(code_verifier)) == code_challenge."""
-    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    try:
+        digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    except UnicodeEncodeError:
+        return False
     computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return hmac.compare_digest(computed, code_challenge)

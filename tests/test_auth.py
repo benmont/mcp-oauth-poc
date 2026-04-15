@@ -1,6 +1,5 @@
 import base64
 import hashlib
-import secrets as _secrets
 import time
 
 import jwt
