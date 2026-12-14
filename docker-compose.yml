@@ -1,6 +1,8 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      provenance: false  # same image ID on identical rebuilds, else compose keeps a container on a deleted image (podcast-ad-stripper, 2026-12-13)
     restart: unless-stopped
     ports:
       - "5002:5002"
